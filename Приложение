@@ -1,0 +1,107 @@
+namespace journal {
+ 
+// Вид занятия
+enum class LessonKind { Lecture = 0, Practice, Lab, Test, Exam };
+ 
+constexpr int kAbsent = 1;   // отметка «Н» — студент отсутствовал
+constexpr int kNoMark = 0;   // отметки нет
+ 
+struct Group {
+   int id = 0;
+   std::wstring name;        // например, ИСР262уск
+   std::wstring specialty;   // специальность
+   int course = 1;           // курс
+};
+ 
+struct Student {
+   int id = 0;
+   int groupId = 0;
+   std::wstring lastName, firstName, middleName;
+   std::wstring recordBook;  // номер зачётной книжки
+   std::wstring phone;
+ 
+   std::wstring FullName() const;   // Фамилия Имя Отчество
+   std::wstring ShortName() const;  // Фамилия И. О.
+};
+ 
+struct Subject {
+   int id = 0;
+   std::wstring title;
+   std::wstring teacher;
+   int hours = 0;
+   bool exam = true;         // true — экзамен, false — зачёт
+};
+ 
+struct Lesson {
+   int id = 0;
+   int groupId = 0;
+   int subjectId = 0;
+   std::wstring date;        // ГГГГ-ММ-ДД
+   LessonKind kind = LessonKind::Practice;
+   std::wstring topic;
+};
+ 
+std::wstring KindName(LessonKind k);    // «Практика»
+std::wstring KindShort(LessonKind k);   // «Пр»
+ 
+// Хранилище журнала. Все данные — в одном текстовом файле journal.txt
+// (UTF-8).
+class JournalStore {
+public:
+   bool Load(const std::wstring& folder);   // false — файла ещё нет
+   bool Save() const;
+   const std::wstring& Folder() const { return folder_; }
+   void Reset();                            // очистить всё
+   void FillDemo();                         // демонстрационный журнал
+ 
+   const std::vector<Group>& Groups() const { return groups_; }
+   const std::vector<Student>& Students() const { return students_; }
+   const std::vector<Subject>& Subjects() const { return subjects_; }
+   const std::vector<Lesson>& Lessons() const { return lessons_; }
+ 
+   const Group* GroupById(int id) const;
+   const Student* StudentById(int id) const;
+   const Subject* SubjectById(int id) const;
+   const Lesson* LessonById(int id) const;
+ 
+   // Изменение данных (каждая операция сразу сохраняет файл)
+   int  Insert(Group g);
+   int  Insert(Student s);
+   int  Insert(Subject s);
+   int  Insert(Lesson l);
+   void Update(const Group& g);
+   void Update(const Student& s);
+   void Update(const Subject& s);
+   void Update(const Lesson& l);
+   void RemoveGroup(int id);      // со студентами и занятиями группы
+   void RemoveStudent(int id);    // вместе с отметками
+   void RemoveSubject(int id);    // вместе с занятиями
+   void RemoveLesson(int id);     // вместе с отметками
+ 
+   int  MarkOf(int lessonId, int studentId) const;
+   // value = 0 — стереть
+   void SetMark(int lessonId, int studentId, int value);
+ 
+   // Выборки (отсортированы)
+   std::vector<const Student*> StudentsOfGroup(int groupId) const;
+   std::vector<const Lesson*> LessonsOf(int groupId, int subjectId) const;
+   std::vector<const Group*> GroupsSorted() const;
+   std::vector<const Subject*> SubjectsSorted() const;
+   int StudentCount(int groupId) const;
+   int LessonCount(int subjectId) const;
+ 
+private:
+   static long long Key(int lessonId, int studentId) {
+       return ((long long)lessonId << 32) | (unsigned)studentId;
+   }
+ 
+   std::wstring folder_;
+   std::vector<Group> groups_;
+   std::vector<Student> students_;
+   std::vector<Subject> subjects_;
+   std::vector<Lesson> lessons_;
+   std::map<long long, int> marks_;   // (занятие, студент) -> отметка
+   int seq_ = 1;                       // единый счётчик идентификаторов
+};
+ 
+} // namespace journal
