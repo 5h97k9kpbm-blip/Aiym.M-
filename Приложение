@@ -1,5 +1,4 @@
 namespace journal {
- 
 // Вид занятия
 enum class LessonKind { Lecture = 0, Practice, Lab, Test, Exam };
  
