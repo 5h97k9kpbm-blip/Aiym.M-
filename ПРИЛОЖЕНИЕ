@@ -1,0 +1,259 @@
+namespace journal {
+ 
+// Вид занятия
+enum class LessonKind { Lecture = 0, Practice, Lab, Test, Exam };
+ 
+constexpr int kAbsent = 1;   // отметка «Н» — студент отсутствовал
+constexpr int kNoMark = 0;   // отметки нет
+ 
+struct Group {
+   int id = 0;
+   std::wstring name;        // например, ИСР262уск
+   std::wstring specialty;   // специальность
+   int course = 1;           // курс
+};
+ 
+struct Student {
+   int id = 0;
+   int groupId = 0;
+   std::wstring lastName, firstName, middleName;
+   std::wstring recordBook;  // номер зачётной книжки
+   std::wstring phone;
+ 
+   std::wstring FullName() const;   // Фамилия Имя Отчество
+   std::wstring ShortName() const;  // Фамилия И. О.
+};
+ 
+struct Subject {
+   int id = 0;
+   std::wstring title;
+   std::wstring teacher;
+   int hours = 0;
+   bool exam = true;         // true — экзамен, false — зачёт
+};
+ 
+struct Lesson {
+   int id = 0;
+   int groupId = 0;
+   int subjectId = 0;
+   std::wstring date;        // ГГГГ-ММ-ДД
+   LessonKind kind = LessonKind::Practice;
+   std::wstring topic;
+};
+ 
+std::wstring KindName(LessonKind k);    // «Практика»
+std::wstring KindShort(LessonKind k);   // «Пр»
+ 
+// Хранилище журнала. Все данные — в одном текстовом файле journal.txt
+// (UTF-8).
+class JournalStore {
+public:
+   bool Load(const std::wstring& folder);   // false — файла ещё нет
+   bool Save() const;
+   const std::wstring& Folder() const { return folder_; }
+   void Reset();                            // очистить всё
+   void FillDemo();                         // демонстрационный журнал
+ 
+   const std::vector<Group>& Groups() const { return groups_; }
+   const std::vector<Student>& Students() const { return students_; }
+   const std::vector<Subject>& Subjects() const { return subjects_; }
+   const std::vector<Lesson>& Lessons() const { return lessons_; }
+ 
+   const Group* GroupById(int id) const;
+   const Student* StudentById(int id) const;
+   const Subject* SubjectById(int id) const;
+   const Lesson* LessonById(int id) const;
+ 
+   // Изменение данных (каждая операция сразу сохраняет файл)
+   int  Insert(Group g);
+   int  Insert(Student s);
+   int  Insert(Subject s);
+   int  Insert(Lesson l);
+   void Update(const Group& g);
+   void Update(const Student& s);
+   void Update(const Subject& s);
+   void Update(const Lesson& l);
+   void RemoveGroup(int id);      // со студентами и занятиями группы
+   void RemoveStudent(int id);    // вместе с отметками
+   void RemoveSubject(int id);    // вместе с занятиями
+   void RemoveLesson(int id);     // вместе с отметками
+ 
+   int  MarkOf(int lessonId, int studentId) const;
+   // value = 0 — стереть
+   void SetMark(int lessonId, int studentId, int value);
+ 
+   // Выборки (отсортированы)
+   std::vector<const Student*> StudentsOfGroup(int groupId) const;
+   std::vector<const Lesson*> LessonsOf(int groupId, int subjectId) const;
+   std::vector<const Group*> GroupsSorted() const;
+   std::vector<const Subject*> SubjectsSorted() const;
+   int StudentCount(int groupId) const;
+   int LessonCount(int subjectId) const;
+ 
+private:
+   static long long Key(int lessonId, int studentId) {
+       return ((long long)lessonId << 32) | (unsigned)studentId;
+   }
+ 
+   std::wstring folder_;
+   std::vector<Group> groups_;
+   std::vector<Student> students_;
+   std::vector<Subject> subjects_;
+   std::vector<Lesson> lessons_;
+   std::map<long long, int> marks_;   // (занятие, студент) -> отметка
+   int seq_ = 1;                       // единый счётчик идентификаторов
+};
+ 
+} // namespace journal
+namespace journal {
+ 
+// Итоги по набору занятий
+struct Progress {
+   int lessons = 0;    // проведено занятий
+   int marks = 0;      // выставлено оценок (2..5)
+   int sum = 0;        // сумма оценок
+   int absences = 0;   // пропуски «Н»
+ 
+   double Average() const { return marks ? (double)sum / marks : 0.0; }
+   double Attendance() const {
+       return lessons ? 100.0 * (lessons - absences) / lessons : 100.0;
+   }
+   // Итоговая оценка: 2..5; 0 — оценок нет;
+   // -1 — не аттестован (посещаемость ниже 50 %)
+   int Final() const;
+};
+ 
+std::wstring FinalText(int finalMark);   // «отлично», «н/а», «—»
+ 
+class Analytics {
+public:
+   explicit Analytics(const JournalStore& store) : db_(store) {}
+ 
+   // subjectId = 0 — по всем дисциплинам
+   Progress Of(int studentId, int subjectId) const;
+   // groupId = 0 — по всем группам
+   Progress OfGroup(int groupId, int subjectId) const;
+   Progress OfLesson(int lessonId) const;
+ 
+   // Показатели группы (groupId = 0 — все группы)
+   struct Rates {
+       int students = 0;
+       double average = 0;      // средний балл
+       double attendance = 0;   // посещаемость, %
+       // абсолютная успеваемость, % (нет «2» и «н/а»)
+       double success = 0;
+       double quality = 0;      // качество знаний, % (только «4» и «5»)
+   };
+   Rates GroupRates(int groupId) const;
+ 
+   // Средний балл по месяцам: (номер месяца, средний балл)
+   std::vector<std::pair<int, double>> Monthly(int groupId) const;
+ 
+   // Студенты, требующие внимания
+   struct Risk {
+       const Student* student;
+       std::wstring reason;
+       int weight;
+   };
+   std::vector<Risk> AtRisk() const;
+ 
+private:
+   const JournalStore& db_;
+};
+ 
+} // namespace journal
+namespace gui {
+ 
+class AppWindow;
+ 
+class View {
+public:
+   explicit View(AppWindow* app) : app_(app) {}
+   virtual ~View() = default;
+ 
+   HWND Create(HWND parent);
+   HWND Hwnd() const { return hwnd_; }
+   // вкладка показана — обновить данные
+   virtual void Activate() {}
+   virtual void AddNew() {}     // Ctrl+N
+ 
+protected:
+   // создать элементы управления
+   virtual void Build() {}
+   // разместить элементы
+   virtual void Arrange(int w, int h) {}
+   // нарисовать фон, подписи, графики
+   virtual void Draw(HDC dc, int w, int h) {}
+   virtual void Command(int id, int code, HWND ctl) {}
+   // строка списка LISTBOX
+   virtual void DrawRosterItem(const DRAWITEMSTRUCT* d) {}
+   // Прочие сообщения; вернуть true, если сообщение обработано
+   virtual bool Message(UINT m, WPARAM w, LPARAM l, LRESULT& result) {
+       return false;
+   }
+ 
+   journal::JournalStore& Db();
+   HWND Owner() const;
+   void Redraw() { InvalidateRect(hwnd_, nullptr, FALSE); }
+ 
+   HWND hwnd_ = nullptr;
+   AppWindow* app_;
+   int width_ = 0, height_ = 0;
+ 
+private:
+   static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
+   LRESULT Dispatch(UINT, WPARAM, LPARAM);
+};
+ 
+} // namespace gui
+ 
+// View.cpp
+LRESULT View::Dispatch(UINT m, WPARAM w, LPARAM l) {
+   LRESULT custom = 0;
+   if (Message(m, w, l, custom)) return custom;
+ 
+   switch (m) {
+   case WM_CREATE:
+       Build();
+       return 0;
+   case WM_SIZE:
+       width_ = LOWORD(l);
+       height_ = HIWORD(l);
+       Arrange(width_, height_);
+       Redraw();
+       return 0;
+   case WM_ERASEBKGND:
+       return 1;
+   case WM_PAINT: {
+       PAINTSTRUCT ps;
+       HDC dc = BeginPaint(hwnd_, &ps);
+       {
+           Canvas cv(dc, width_, height_);
+           Box(cv.dc(), {0, 0, width_, height_}, Paper);
+           Draw(cv.dc(), width_, height_);
+       }
+       EndPaint(hwnd_, &ps);
+       return 0;
+   }
+   case WM_CTLCOLOREDIT:
+   case WM_CTLCOLORSTATIC:
+   case WM_CTLCOLORLISTBOX:
+       SetBkColor((HDC)w, Sheet);
+       SetTextColor((HDC)w, Ink);
+       return (LRESULT)sheetBrush;
+   case WM_MEASUREITEM:
+       widgets::MeasureItem(reinterpret_cast<MEASUREITEMSTRUCT*>(l));
+       return TRUE;
+   case WM_DRAWITEM: {
+       auto d = reinterpret_cast<DRAWITEMSTRUCT*>(l);
+       if (d->CtlType == ODT_BUTTON) widgets::PaintButton(d);
+       else if (d->CtlType == ODT_LISTBOX) DrawRosterItem(d);
+       else widgets::PaintSelectItem(d);
+       return TRUE;
+   }
+   case WM_COMMAND:
+       Command(LOWORD(w), HIWORD(w), (HWND)l);
+       return 0;
+   }
+   return DefWindowProcW(hwnd_, m, w, l);
+}
